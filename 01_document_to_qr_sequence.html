@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document to QR Sequence</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f3f5f9}*{box-sizing:border-box}
+body{margin:0;padding:24px;display:grid;place-items:center;min-height:100vh}main{width:min(100%,760px);background:white;padding:clamp(20px,4vw,36px);border:1px solid #e2e7ef;border-radius:18px;box-shadow:0 12px 36px #1b2c4810}
+h1{margin:0 0 8px}.muted{color:#647087}.drop{border:2px dashed #b9c5d6;border-radius:13px;padding:25px;text-align:center;margin:20px 0}
+input[type=file]{max-width:100%}button{border:0;border-radius:9px;background:#245fc4;color:#fff;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#e9eef7;color:#20314f}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}.row label{font-weight:600}.row input[type=number]{width:90px;padding:9px;border:1px solid #cbd4e2;border-radius:8px}
+.panel{background:#f7f9fc;border-radius:12px;padding:16px;margin-top:18px}.qrwrap{display:grid;justify-items:center;gap:10px;padding:15px;background:white;border:1px solid #e2e7ef;border-radius:12px}
+#qr canvas,#qr img{max-width:100%;height:auto!important}progress{width:100%;height:14px}#message{overflow-wrap:anywhere}.small{font-size:.88rem}
+</style></head>
+<body><main>
+<h1>Document → QR Code Sequence</h1>
+<p class="muted">Select a document to split it into numbered QR codes. Scan every QR code with the companion reader to reconstruct the original file.</p>
+<div class="drop"><input id="file" type="file"><p class="muted small">Any file type. Larger files create more QR frames.</p></div>
+<div class="row"><label for="chunk">Data per QR (characters)</label><input id="chunk" type="number" min="200" max="1000" step="50" value="650"><span class="muted small">Lower values are easier to scan.</span></div>
+<div class="row"><button id="make">Create QR sequence</button><button id="play" class="secondary" disabled>▶ Play sequence</button><button id="prev" class="secondary" disabled>Previous</button><button id="next" class="secondary" disabled>Next</button></div>
+<div id="message" class="panel muted">Choose a file to begin.</div>
+<div id="viewer" class="panel" hidden>
+<div class="row" style="justify-content:space-between"><strong id="counter">QR 0 / 0</strong><span id="filename" class="muted small"></span></div>
+<div class="qrwrap"><div id="qr"></div><strong id="frameLabel"></strong></div>
+<progress id="progress" value="0" max="1"></progress>
+<p class="muted small">Keep this QR code visible until the reader confirms it, or use Play to cycle through the sequence. The reader can collect frames in any order.</p>
+</div>
+<p class="muted small">Privacy: processing happens in this browser. No document is uploaded. QRCode.js is loaded from a CDN, so internet access is needed to load the QR library.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);let frames=[],pos=0,timer=null,docName='';
+function stop(){if(timer){clearInterval(timer);timer=null;$('play').textContent='▶ Play sequence';}}
+function show(i){if(!frames.length)return;pos=(i+frames.length)%frames.length;$('qr').innerHTML='';new QRCode($('qr'),{text:frames[pos],width:320,height:320,colorDark:'#111',colorLight:'#fff',correctLevel:QRCode.CorrectLevel.M});$('counter').textContent=`QR ${pos+1} / ${frames.length}`;$('frameLabel').textContent=`Part ${pos+1} of ${frames.length}`;$('progress').max=frames.length;$('progress').value=pos+1;}
+$('make').onclick=async()=>{stop();const f=$('file').files[0];if(!f){$('message').textContent='Please select a document first.';return;}if(typeof QRCode==='undefined'){$('message').textContent='QR library did not load. Check internet and reload.';return;}
+const chunkSize=Math.max(200,Math.min(1000,Number($('chunk').value)||650));$('make').disabled=true;$('message').textContent='Reading file and preparing QR frames…';
+try{const bytes=new Uint8Array(await f.arrayBuffer());let binary='';const step=0x8000;for(let i=0;i<bytes.length;i+=step)binary+=String.fromCharCode(...bytes.subarray(i,i+step));const b64=btoa(binary);const total=Math.max(1,Math.ceil(b64.length/chunkSize));const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));docName=f.name;frames=[];
+for(let i=0;i<total;i++){frames.push(JSON.stringify({v:1,id,i:i+1,n:total,name:f.name,mime:f.type||'application/octet-stream',data:b64.slice(i*chunkSize,(i+1)*chunkSize)}));}
+$('viewer').hidden=false;$('filename').textContent=f.name;show(0);$('message').textContent=`Ready: ${f.name} · ${bytes.length.toLocaleString()} bytes · ${total.toLocaleString()} QR codes. Scan all ${total} frames with the reader.`;['play','prev','next'].forEach(x=>$(x).disabled=false);
+}catch(e){$('message').textContent='Could not process this file: '+e.message;}finally{$('make').disabled=false;}};
+$('prev').onclick=()=>{stop();show(pos-1)};$('next').onclick=()=>{stop();show(pos+1)};
+$('play').onclick=()=>{if(timer){stop();return;}$('play').textContent='Ⅱ Pause';timer=setInterval(()=>show(pos+1),850);};
+</script></body></html>
