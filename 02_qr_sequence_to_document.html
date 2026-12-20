@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QR Sequence to Document</title>
+<title>QR Sequence to Document · v1.2.0</title>
 <style>
 :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f3f5f9}*{box-sizing:border-box}
 body{margin:0;padding:24px;display:grid;place-items:center;min-height:100vh}main{width:min(100%,780px);background:white;padding:clamp(20px,4vw,36px);border:1px solid #e2e7ef;border-radius:18px;box-shadow:0 12px 36px #1b2c4810}
@@ -33,7 +33,8 @@ input[type=file]{max-width:100%}
 <p class="muted small">Once every part is received, the download button becomes available. The reconstructed file is assembled locally in your browser.</p>
 <button id="download" disabled>Download reconstructed document</button>
 </div>
-<p class="muted small">The scanner uses the browser's built-in BarcodeDetector API, so no QR scanning library or CDN is required. Use a recent Chrome or Edge browser. Camera access generally requires HTTPS or localhost; if opening this file directly does not allow camera access, run <code>python3 -m http.server 8000</code> in its folder and open <code>http://localhost:8000</code>.</p>
+<p class="muted small">The scanner uses the browser's built-in BarcodeDetector API (no QR library download required). Use a current Chrome or Edge browser. The version shown below confirms which build is loaded. Camera access generally requires HTTPS or localhost; if opening this file directly does not allow camera access, run <code>python3 -m http.server 8000</code> in its folder and open <code>http://localhost:8000</code>.</p>
+<p class="muted small" id="appVersion" style="text-align:right;margin-top:18px">Version 1.2.0 · Build 2026-12-20</p>
 </main>
 
 <script>
@@ -49,7 +50,7 @@ if(!meta)meta={id:p.id,n:p.n,name:p.name,mime:p.mime};
 if(meta.n!==p.n||meta.name!==p.name||meta.mime!==p.mime){setStatus('QR sequence metadata mismatch.');return false;}
 parts.set(p.i,p.data);update();return true;}
 async function scanLoop(){if(!stream)return;const v=$('video');if(!scanBusy&&v.readyState>=2&&detector){scanBusy=true;try{const codes=await detector.detect(v);if(codes&&codes.length){const payload=codes[0].rawValue;const now=Date.now();if(payload!==lastPayload||now-lastAt>900){if(accept(payload)){lastPayload=payload;lastAt=now;}}}}catch(e){}finally{scanBusy=false;}}raf=requestAnimationFrame(scanLoop);}
-$('start').onclick=async()=>{if(!('BarcodeDetector' in window)){setStatus('This browser does not provide the built-in QR scanner. Please use the latest Chrome or Edge, or try scanning on an Android device with Chrome.');return;}try{detector=new BarcodeDetector({formats:['qr_code']});if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera API unavailable');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('video').srcObject=stream;await $('video').play();$('cameraHint').hidden=true;$('start').disabled=true;$('stop').disabled=false;scanLoop();}catch(e){setStatus('Could not start camera: '+e.message+'. Use HTTPS or localhost and allow camera access.');}};
+$('start').onclick=async()=>{if(!('BarcodeDetector' in window)){setStatus('QR scanning is not supported by this browser (BarcodeDetector API unavailable). Open this page in the latest Chrome or Edge. The page loaded successfully; this is a browser capability limitation, not a missing CDN library.');return;}try{detector=new BarcodeDetector({formats:['qr_code']});if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera API unavailable');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('video').srcObject=stream;await $('video').play();$('cameraHint').hidden=true;$('start').disabled=true;$('stop').disabled=false;scanLoop();}catch(e){setStatus('Could not start camera: '+e.message+'. Use HTTPS or localhost, allow camera permission, and ensure no other app is using the camera.');}};
 function stop(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}cancelAnimationFrame(raf);$('start').disabled=false;$('stop').disabled=true;$('cameraHint').hidden=false;}
 $('stop').onclick=stop;
 $('reset').onclick=()=>{parts.clear();meta=null;lastPayload='';lastAt=0;update();setStatus('Collected parts cleared. Ready for a new document.');};
