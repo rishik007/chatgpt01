@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multi-QR Document Receiver · v2.3.0</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f3f5f9}*{box-sizing:border-box}
+body{margin:0;padding:22px;display:grid;place-items:center;min-height:100vh}main{width:min(100%,850px);background:#fff;padding:clamp(18px,3vw,32px);border:1px solid #e2e7ef;border-radius:18px;box-shadow:0 12px 36px #1b2c4810}
+h1{margin:0 0 8px}.muted{color:#647087}.small{font-size:.88rem}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+button{border:0;border-radius:9px;background:#245fc4;color:white;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#e9eef7;color:#20314f}
+.videoBox{background:#111827;border-radius:13px;overflow:hidden;min-height:220px;display:grid;place-items:center;margin:16px 0;position:relative}video{display:block;width:100%;max-height:520px;object-fit:contain}
+.panel{background:#f7f9fc;border-radius:12px;padding:16px;margin-top:16px}.status{overflow-wrap:anywhere}progress{width:100%;height:14px}input[type=file]{max-width:100%}
+
+body{margin:0;padding:8px;display:block;min-height:100vh}main{width:min(100%,1180px);margin:0 auto;padding:clamp(10px,1.5vw,18px)}
+h1{font-size:clamp(1.25rem,2.5vw,1.8rem);margin-bottom:4px}.muted{margin-top:5px;margin-bottom:5px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.toolbar button{padding:9px 13px}.compactFile{display:inline-flex;align-items:center;gap:7px;background:#e9eef7;color:#20314f;border-radius:9px;padding:8px 12px;font-weight:650}.compactFile input{max-width:190px}
+.workArea{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(260px,.75fr);gap:10px;align-items:stretch}
+.videoBox{min-height:240px;height:clamp(240px,42vh,460px);margin:0;align-self:stretch}
+video{width:100%;height:100%;max-height:none;object-fit:contain}
+.panel{padding:10px;margin-top:8px}.feedback{margin-top:0;display:flex;flex-direction:column;justify-content:center}
+.statusLine{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.state{font-size:.72rem;font-weight:800;letter-spacing:.04em;border-radius:20px;padding:5px 9px;background:#e9eef7;color:#53627a}
+.state.good{background:#dff5e8;color:#126b3a}.state.warn{background:#fff1d7;color:#875300}.state.waiting{background:#e9eef7;color:#53627a}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.metrics div{background:#fff;border:1px solid #e0e6ef;border-radius:9px;padding:8px;display:flex;flex-direction:column}
+.metrics b{font-size:1.3rem;font-variant-numeric:tabular-nums}.metrics small{font-size:.75rem;color:#647087}
+.transfer{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}.transfer progress{grid-column:1/-1}.transfer #detail{grid-column:1/-1}
+.footnote{font-size:.78rem}
+@media(max-width:700px){.workArea{grid-template-columns:1fr}.videoBox{height:clamp(210px,34vh,320px);min-height:210px}.feedback{margin-top:0}.transfer{grid-template-columns:1fr}.transfer progress,.transfer #detail{grid-column:auto}}
+</style></head>
+<body><main>
+<h1>Multi-QR → Restore Document</h1>
+<p class="muted">Scan QR grids using the camera. Live feedback shows whether QR codes are being detected, accepted, repeated or rejected. One missing data packet per parity group can be recovered.</p>
+<div class="toolbar"><button id="start">▶ Start camera</button><button id="stop" class="secondary" disabled>■ Stop</button><button id="reset" class="secondary">↻ Reset</button><label class="compactFile">Scan image <input type="file" id="image" accept="image/*"></label></div>
+<div class="workArea"><div class="videoBox"><video id="video" playsinline muted></video><span id="cameraHint" style="color:#fff;position:absolute">Camera preview</span></div>
+<div class="panel feedback"><div class="statusLine"><strong>Reader status</strong><span id="readState" class="state waiting">WAITING</span></div><p id="status" class="status muted">Start camera and point it at the QR grid.</p><div class="metrics"><div><b id="frames">0</b><small>Frames checked</small></div><div><b id="detected">0</b><small>QR detected</small></div><div><b id="accepted">0</b><small>Packets accepted</small></div><div><b id="duplicates">0</b><small>Duplicates</small></div></div><p id="last" class="muted small">Last scan: none</p></div></div>
+<div class="panel transfer"><div class="statusLine"><strong>Transfer progress</strong><b id="pct">0%</b></div><progress id="progress" value="0" max="1"></progress><p id="detail" class="muted small">0 data packets received.</p><button id="download" disabled>Reconstruct & download</button></div>
+<p class="muted small footnote">Camera requires HTTPS or localhost. Keep the full QR grid visible, well-lit and in focus. Compatibility scanning uses overlapping image regions.</p>
+<p class="muted small">Native BarcodeDetector is used when available; otherwise jsQR is loaded from a CDN. Camera access requires HTTPS or localhost. Use a recent Chrome or Edge for multi-QR detection.</p>
+<p class="muted small" style="text-align:right">Version 2.3.0 · Build 2026-12-20</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);let stream=null,raf=0,busy=false,detector=null,mode='',meta=null,data=new Map(),parity=new Map(),lastFrame='',emptyFrames=0,frameCount=0,detectedCount=0,acceptedCount=0,duplicateCount=0;
+const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+function status(s,kind='waiting'){$('status').textContent=s;const el=$('readState');el.textContent=kind==='good'?'READING':kind==='warn'?'CHECK':'WAITING';el.className='state '+kind;} 
+function metrics(){ $('frames').textContent=frameCount;$('detected').textContent=detectedCount;$('accepted').textContent=acceptedCount;$('duplicates').textContent=duplicateCount; }
+function part(raw){try{const p=JSON.parse(raw);if(!p||p.v!==3||typeof p.id!=='string'||typeof p.t!=='string'||!['d','p'].includes(p.t)||typeof p.data!=='string'||!Number.isInteger(p.n)||!p.name)return null;if(p.t==='d'&&(!Number.isInteger(p.i)||p.i<1||p.i>p.n))return null;if(p.t==='p'&&(!Number.isInteger(p.g)||p.g<0))return null;return p;}catch{return null;}}
+function setMeta(p){if(meta&&meta.id!==p.id){status('Different transfer detected. Press Reset before receiving another file.');return false;}if(!meta)meta={id:p.id,n:p.n,name:p.name,mime:p.mime,zip:p.zip,size:p.size,b64len:p.b64len,c:p.c||1600,sha256:p.sha256};return meta.n===p.n&&meta.name===p.name&&meta.sha256===p.sha256;}
+function recover(){if(!meta)return;for(let g=0;g<Math.ceil(meta.n/4);g++){if(!parity.has(g))continue;const start=g*4,end=Math.min(meta.n,start+4);let missing=[];for(let i=start;i<end;i++)if(!data.has(i+1))missing.push(i);if(missing.length!==1)continue;const raw=atob(parity.get(g));const bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);let recovered='';for(let j=0;j<bytes.length;j++){let v=bytes[j];for(let i=start;i<end;i++){if(i===missing[0])continue;const s=data.get(i+1)||'';v^=j<s.length?s.charCodeAt(j):0;}recovered+=String.fromCharCode(v);}const ix=missing[0],chunkLen=meta.c,targetLen=Math.min(chunkLen,meta.b64len-ix*chunkLen);data.set(ix+1,recovered.slice(0,targetLen));}}
+function update(){if(!meta){$('progress').max=1;$('progress').value=0;$('detail').textContent='0 data packets received.';$('download').disabled=true;return;}recover();$('progress').max=meta.n;$('progress').value=data.size;$('pct').textContent=Math.round(data.size/meta.n*100)+'%';$('detail').textContent=`${data.size} / ${meta.n} data packets received · ${parity.size} recovery packets · ${meta.name}`;$('download').disabled=data.size!==meta.n;if(data.size===meta.n)status('All data packets received. Ready to reconstruct and verify.','good');}
+function accept(raw){const p=part(raw);if(!p)return 'invalid';if(!setMeta(p))return 'invalid';let fresh=false;if(p.t==='d'){if(!data.has(p.i)){data.set(p.i,p.data);fresh=true;}}else if(!parity.has(p.g)){parity.set(p.g,p.data);fresh=true;}if(fresh){acceptedCount++;update();$('last').textContent=`Last scan: ${p.t==='d'?'data packet '+p.i:'recovery group '+(p.g+1)}`;return 'accepted';}duplicateCount++;return 'duplicate';}
+async function loadDecoder(){if(typeof jsQR==='function')return true;for(const url of ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','https://unpkg.com/jsqr@1.4.0/dist/jsQR.js']){try{await new Promise((ok,no)=>{const s=document.createElement('script');s.src=url;s.onload=ok;s.onerror=no;document.head.appendChild(s)});if(typeof jsQR==='function')return true;}catch(e){}}return false;}
+function jsqrMany(source,w,h){
+  const found=new Set();
+  const scan=(x,y,ww,hh)=>{
+    if(ww<80||hh<80)return;
+    // Upscale each crop before decoding; this helps when the camera sees a small 2x2 QR grid.
+    const scale=Math.min(2,Math.max(1,900/Math.max(ww,hh)));
+    const tw=Math.round(ww*scale),th=Math.round(hh*scale);
+    canvas.width=tw;canvas.height=th;
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(source,x,y,ww,hh,0,0,tw,th);
+    const d=ctx.getImageData(0,0,tw,th);
+    const q=jsQR(d.data,tw,th,{inversionAttempts:'attemptBoth'});
+    if(q)found.add(q.data);
+  };
+  scan(0,0,w,h);
+  // Overlapping tiles avoid cutting QR codes that straddle the exact frame midpoint.
+  for(const divisions of [2,3,4]){
+    const tileW=Math.ceil(w/divisions*1.18),tileH=Math.ceil(h/divisions*1.18);
+    const stepX=w/divisions,stepY=h/divisions;
+    for(let row=0;row<divisions;row++)for(let col=0;col<divisions;col++){
+      const x=Math.max(0,Math.min(w-tileW,Math.round(col*stepX-(tileW-stepX)/2)));
+      const y=Math.max(0,Math.min(h-tileH,Math.round(row*stepY-(tileH-stepY)/2)));
+      scan(x,y,Math.min(tileW,w-x),Math.min(tileH,h-y));
+    }
+  }
+  return [...found];
+}
+async function scan(){if(!stream)return;if(!busy&&$('video').readyState>=2){busy=true;try{let codes=[];if(mode==='native'){const found=await detector.detect($('video'));codes=found.map(x=>x.rawValue);}else{codes=jsqrMany($('video'),$('video').videoWidth,$('video').videoHeight);}frameCount++;detectedCount+=codes.length;let got=0,dups=0;for(const raw of codes){const r=accept(raw);if(r==='accepted')got++;else if(r==='duplicate')dups++;}metrics();if(got){emptyFrames=0;status(`Detected ${codes.length} QR code(s); accepted ${got} new packet(s)${dups?`, ${dups} duplicate(s)`:''}.`,'good');}else if(codes.length){emptyFrames=0;status(`QR code(s) detected, but no new packet accepted. ${dups} duplicate(s) or invalid packets. Check that generator and reader versions match.`,'warn');}else if(++emptyFrames%25===0){status('No QR detected. Keep the full grid in frame, move closer, improve lighting and hold steady.','warn');}}catch(e){status('Scan error: '+e.message);}finally{busy=false;}}raf=requestAnimationFrame(scan);}
+$('start').onclick=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera API unavailable. Open via HTTPS or localhost.');if('BarcodeDetector'in window){try{detector=new BarcodeDetector({formats:['qr_code']});mode='native';}catch(e){}}if(!mode){status('Loading compatibility QR decoder…');if(!await loadDecoder())throw new Error('QR decoder could not load. Check internet access.');mode='fallback';}stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});$('video').srcObject=stream;await $('video').play();$('cameraHint').hidden=true;$('start').disabled=true;$('stop').disabled=false;status(`Camera active · ${mode==='native'?'native multi-QR':'enhanced tiled compatibility'} decoder. Aim at the complete QR grid.`,'good');scan();}catch(e){status('Could not start camera: '+e.message);}};
+function stop(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}cancelAnimationFrame(raf);$('start').disabled=false;$('stop').disabled=true;$('cameraHint').hidden=false;}
+$('stop').onclick=stop;$('reset').onclick=()=>{data.clear();parity.clear();meta=null;frameCount=detectedCount=acceptedCount=duplicateCount=emptyFrames=0;metrics();$('last').textContent='Last scan: none';update();status('Transfer reset. Ready for a new document.');};
+$('image').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const bmp=await createImageBitmap(f);let raws=[];if('BarcodeDetector'in window){try{const d=new BarcodeDetector({formats:['qr_code']});raws=(await d.detect(bmp)).map(x=>x.rawValue);}catch(err){}}if(!raws.length){if(!await loadDecoder())throw new Error('QR decoder could not load.');raws=jsqrMany(bmp,bmp.width,bmp.height);}let got=0;for(const raw of raws)if(accept(raw)==='accepted')got++;frameCount++;detectedCount+=raws.length;metrics();status(`Image checked: ${raws.length} QR code(s) detected; ${got} new packet(s) accepted.` ,got?'good':'warn');bmp.close();}catch(err){status('Image scan failed: '+err.message);}e.target.value='';};
+async function gunzip(bytes){if(!('DecompressionStream'in window))throw new Error('GZIP decompression is unavailable in this browser.');const s=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));return new Uint8Array(await new Response(s).arrayBuffer());}
+$('download').onclick=async()=>{if(!meta)return;const btn=$('download');btn.disabled=true;btn.textContent='Reconstructing…';try{recover();if(data.size!==meta.n)throw new Error(`Still missing ${meta.n-data.size} data packet(s). Scan more QR codes.`);let encoded='';for(let i=1;i<=meta.n;i++)encoded+=data.get(i);const binary=atob(encoded),compressed=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)compressed[i]=binary.charCodeAt(i);let bytes=meta.zip==='gzip'?await gunzip(compressed):compressed;const digest=await crypto.subtle.digest('SHA-256',bytes);const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');if(meta.sha256&&hash!==meta.sha256)throw new Error('SHA-256 verification failed. One or more QR packets may be corrupted.');const blob=new Blob([bytes],{type:meta.mime||'application/octet-stream'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=meta.name||'restored-document';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status('Document restored successfully. SHA-256 verified.');}catch(e){status('Could not restore document: '+e.message);}finally{btn.textContent='Reconstruct & download';btn.disabled=!meta||data.size!==meta.n;}};
+metrics();update();
+</script></body></html>
